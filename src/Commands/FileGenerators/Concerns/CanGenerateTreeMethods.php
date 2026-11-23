@@ -205,7 +205,7 @@ trait CanGenerateTreeMethods
         PHP;
     }
 
-    protected function appendCommentedMethodsToPage($contents): string
+    protected function appendCommentedMethodsToPage(string $contents): string
     {
         // Add the commented-out method before the closing brace
         $commentedMethod = $this->getCommentedMethodsForPage();
@@ -219,7 +219,7 @@ trait CanGenerateTreeMethods
         return $contents;
     }
 
-    protected function appendCommentedMethodsForWidget($contents): string
+    protected function appendCommentedMethodsForWidget(string $contents): string
     {
         // Add the commented-out method before the closing brace
         $commentedMethod = $this->getCommentedMethodsForWidget();

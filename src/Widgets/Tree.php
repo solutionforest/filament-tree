@@ -3,10 +3,15 @@
 namespace SolutionForest\FilamentTree\Widgets;
 
 use Filament\Actions\Action as FilamentActionsAction;
+use Filament\Actions\ActionGroup as FilamentActionsActionGroup;
 use Filament\Actions\CreateAction as FilamentActionsCreateAction;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Schema;
 use Filament\Support\Contracts\TranslatableContentDriver;
 use Illuminate\Database\Eloquent\Model;
+use RuntimeException;
 use SolutionForest\FilamentTree\Actions\Action;
+use SolutionForest\FilamentTree\Actions\ActionGroup;
 use SolutionForest\FilamentTree\Actions\CreateAction;
 use SolutionForest\FilamentTree\Actions\DeleteAction;
 use SolutionForest\FilamentTree\Actions\EditAction;
@@ -19,10 +24,19 @@ class Tree extends BaseWidget implements HasTree
 {
     use InteractWithTree;
 
+    /**
+     * @var view-string
+     */
     protected string $view = 'filament-tree::widgets.tree';
 
+    /**
+     * @var int|string|array<string, int|null>
+     */
     protected int|string|array $columnSpan = 'full';
 
+    /**
+     * @var class-string<Model>
+     */
     protected static string $model;
 
     protected static int $maxDepth = 2;
@@ -37,36 +51,61 @@ class Tree extends BaseWidget implements HasTree
         return $tree;
     }
 
+    /**
+     * @return class-string<Model>
+     */
     public function getModel(): string
     {
-        return static::$model ?? class_basename(static::class);
+        if (! isset(static::$model)) {
+            throw new RuntimeException('The ['.static::class.'] tree widget does not have a [$model] defined.');
+        }
+
+        return static::$model;
     }
 
+    /**
+     * @return class-string<Model>|Model|null
+     */
     protected function getFormModel(): Model|string|null
     {
         return $this->getModel();
     }
 
+    /**
+     * @return array<Component|FilamentActionsAction|FilamentActionsActionGroup>
+     */
     protected function getFormSchema(): array
     {
         return [];
     }
 
+    /**
+     * @return array<Component|FilamentActionsAction|FilamentActionsActionGroup>
+     */
     protected function getCreateFormSchema(): array
     {
         return [];
     }
 
+    /**
+     * @return array<Component|FilamentActionsAction|FilamentActionsActionGroup>
+     */
     protected function getViewFormSchema(): array
     {
         return [];
     }
 
+    /**
+     * @return array<Component|FilamentActionsAction|FilamentActionsActionGroup>
+     */
     protected function getEditFormSchema(): array
     {
         return [];
     }
 
+    /**
+     * @return array<int, Action|ActionGroup|FilamentActionsAction>
+     */
     protected function getTreeActions(): array
     {
         return array_merge(
@@ -79,7 +118,7 @@ class Tree extends BaseWidget implements HasTree
     protected function configureTreeAction(Action|FilamentActionsAction $action): void
     {
         match (true) {
-            $action instanceof CreateAction, => $this->configureCreateAction($action),
+            $action instanceof CreateAction => $this->configureCreateAction($action),
             $action instanceof FilamentActionsCreateAction => $this->configureCreateAction($action),
             $action instanceof DeleteAction => $this->configureDeleteAction($action),
             $action instanceof EditAction => $this->configureEditAction($action),
@@ -120,8 +159,6 @@ class Tree extends BaseWidget implements HasTree
 
     protected function configureDeleteAction(DeleteAction $action): DeleteAction
     {
-        // $action->tree($this->getCachedTree());
-
         $action->iconButton()->icon(fn () => $action->getGroupedIcon());
 
         $this->afterConfiguredDeleteAction($action);
@@ -129,12 +166,28 @@ class Tree extends BaseWidget implements HasTree
         return $action;
     }
 
+    /**
+     * Keep calling `getFormSchema()` so existing widgets that override it still work.
+     * New widgets should override `form()` instead.
+     *
+     * @return array<Component|FilamentActionsAction|FilamentActionsActionGroup>
+     */
+    protected function getDefaultTreeFormComponents(): array
+    {
+        return $this->form(Schema::make($this))->getComponents();
+    }
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components($this->getFormSchema()); // @phpstan-ignore method.deprecated (kept for consumer BC; override form() going forward)
+    }
+
     protected function configureCreateAction(FilamentActionsCreateAction|CreateAction $action): FilamentActionsCreateAction|CreateAction
     {
         $schema = $this->getCreateFormSchema();
 
-        if (empty($schema)) {
-            $schema = $this->getFormSchema();
+        if ($schema === []) {
+            $schema = $this->getDefaultTreeFormComponents();
         }
 
         $action->schema($schema);
@@ -148,14 +201,12 @@ class Tree extends BaseWidget implements HasTree
 
     protected function configureEditAction(EditAction $action): EditAction
     {
-        // $action->tree($this->getCachedTree());
-
         $action->iconButton()->icon(fn () => $action->getGroupedIcon());
 
         $schema = $this->getEditFormSchema();
 
-        if (empty($schema)) {
-            $schema = $this->getFormSchema();
+        if ($schema === []) {
+            $schema = $this->getDefaultTreeFormComponents();
         }
 
         $action->schema($schema);
@@ -169,23 +220,15 @@ class Tree extends BaseWidget implements HasTree
 
     protected function configureViewAction(ViewAction $action): ViewAction
     {
-        // $action->tree($this->getCachedTree());
-
         $action->iconButton()->icon(fn () => $action->getGroupedIcon());
 
         $schema = $this->getViewFormSchema();
 
-        if (empty($schema)) {
-            $schema = $this->getFormSchema();
+        if ($schema === []) {
+            $schema = $this->getDefaultTreeFormComponents();
         }
 
         $action->schema($schema);
-
-        // $isInfoList = count(array_filter($schema, fn($component) => $component instanceof Component)) > 0;
-
-        // if ($isInfoList) {
-        //     $action->schema($schema);
-        // }
 
         $action->model($this->getModel());
 

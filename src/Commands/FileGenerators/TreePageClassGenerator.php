@@ -35,17 +35,25 @@ class TreePageClassGenerator extends ClassGenerator
     }
 
     /**
-     * @return array<string>
+     * @return array<int|string, string>
      */
     public function getImports(): array
     {
         $extends = $this->getExtends();
         $extendsBasename = class_basename($extends);
 
+        $clusterFqn = $this->getClusterFqn();
+        $clusterImports = [];
+        if ($this->hasCluster() && is_string($clusterFqn)) {
+            $clusterImports = $this->getClusterBasename() === 'Page'
+                ? [$clusterFqn => 'PageCluster']
+                : [$clusterFqn];
+        }
+
         return [
             ...(($extendsBasename === $this->getBasename()) ? [$extends => 'BasePage'] : [$extends]),
             ...$this->getModelForImport(),
-            ...($this->hasCluster() ? (($this->getClusterBasename() === 'Page') ? [$this->getClusterFqn() => 'PageCluster'] : [$this->getClusterFqn()]) : []),
+            ...$clusterImports,
         ];
     }
 
@@ -54,6 +62,9 @@ class TreePageClassGenerator extends ClassGenerator
         return class_basename($this->getFqn());
     }
 
+    /**
+     * @return class-string
+     */
     public function getExtends(): string
     {
         return TreePage::class;
@@ -101,7 +112,12 @@ class TreePageClassGenerator extends ClassGenerator
             return;
         }
 
-        $property = $class->addProperty('cluster', new Literal("{$this->simplifyFqn($this->getClusterFqn())}::class"))
+        $clusterFqn = $this->getClusterFqn();
+        if ($clusterFqn === null) {
+            return;
+        }
+
+        $property = $class->addProperty('cluster', new Literal("{$this->simplifyFqn($clusterFqn)}::class"))
             ->setProtected()
             ->setStatic()
             ->setType('?string');
@@ -125,7 +141,9 @@ class TreePageClassGenerator extends ClassGenerator
 
     public function getClusterBasename(): string
     {
-        return class_basename($this->getClusterFqn());
+        $clusterFqn = $this->getClusterFqn();
+
+        return $clusterFqn !== null ? class_basename($clusterFqn) : '';
     }
 
     public function hasCluster(): bool
@@ -138,6 +156,10 @@ class TreePageClassGenerator extends ClassGenerator
      */
     public function getModelFqn(): string
     {
+        if ($this->modelFqn === null) {
+            throw new \LogicException('A model FQN is required to generate this tree page.');
+        }
+
         return $this->modelFqn;
     }
 }

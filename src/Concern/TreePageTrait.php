@@ -3,8 +3,11 @@
 namespace SolutionForest\FilamentTree\Concern;
 
 use Filament\Actions\Action as FilamentActionsAction;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Schemas\Components\Component;
+use Illuminate\Database\Eloquent\Model;
+use RuntimeException;
 use SolutionForest\FilamentTree\Actions\Action;
 use SolutionForest\FilamentTree\Actions\DeleteAction;
 use SolutionForest\FilamentTree\Actions\EditAction;
@@ -15,10 +18,9 @@ trait TreePageTrait
 {
     use InteractWithTree;
 
-    // protected string $view = 'filament-tree::pages.tree';
-
-    // protected static string $viewIdentifier = 'tree';
-
+    /**
+     * @var class-string<Model>
+     */
     protected static string $model;
 
     protected static int $maxDepth = 999;
@@ -33,6 +35,9 @@ trait TreePageTrait
         return static::$maxDepth;
     }
 
+    /**
+     * @param  class-string<Model>  $model
+     */
     protected function model(string $model): static
     {
         static::$model = $model;
@@ -40,9 +45,16 @@ trait TreePageTrait
         return $this;
     }
 
+    /**
+     * @return class-string<Model>
+     */
     public function getModel(): string
     {
-        return static::$model ?? class_basename(static::class);
+        if (! isset(static::$model)) {
+            throw new RuntimeException('The ['.static::class.'] tree page does not have a [$model] defined.');
+        }
+
+        return static::$model;
     }
 
     protected function hasCreateAction(): bool
@@ -112,7 +124,7 @@ trait TreePageTrait
 
         $schema = $this->getCreateFormSchema();
 
-        if (empty($schema)) {
+        if ($schema === []) {
             $schema = $this->getFormSchema();
         }
 
@@ -127,8 +139,6 @@ trait TreePageTrait
 
     protected function configureDeleteAction(DeleteAction $action): DeleteAction
     {
-        // $action->tree($this->getCachedTree());
-
         $action->iconButton()->icon(fn () => $action->getGroupedIcon());
 
         $this->afterConfiguredDeleteAction($action);
@@ -138,21 +148,17 @@ trait TreePageTrait
 
     protected function configureEditAction(EditAction $action): EditAction
     {
-        // $action->tree($this->getCachedTree());
-
         $action->iconButton()->icon(fn () => $action->getGroupedIcon());
 
         $schema = $this->getEditFormSchema();
 
-        if (empty($schema)) {
+        if ($schema === []) {
             $schema = $this->getFormSchema();
         }
 
         $action->schema($schema);
 
         $action->model($this->getModel());
-
-        // $action->mutateFormDataBeforeSaveUsing(fn (array $data) => $this->mutateFormDataBeforeSave($data));
 
         $this->afterConfiguredEditAction($action);
 
@@ -161,19 +167,17 @@ trait TreePageTrait
 
     protected function configureViewAction(ViewAction $action): ViewAction
     {
-        // $action->tree($this->getCachedTree());
-
         $action->iconButton()->icon(fn () => $action->getGroupedIcon());
 
         $schema = $this->getViewFormSchema();
 
-        if (empty($schema)) {
+        if ($schema === []) {
             $schema = $this->getFormSchema();
         }
 
         $action->schema($schema);
 
-        $isInfoList = count(array_filter($schema, fn ($component) => $component instanceof Component)) > 0;
+        $isInfoList = count(array_filter($schema, fn (mixed $component): bool => $component instanceof Component)) > 0;
 
         if ($isInfoList) {
             $action->schema($schema);
@@ -206,26 +210,41 @@ trait TreePageTrait
         return $action;
     }
 
+    /**
+     * @return array<Component|FilamentActionsAction|ActionGroup>
+     */
     protected function getFormSchema(): array
     {
         return [];
     }
 
+    /**
+     * @return array<Component|FilamentActionsAction|ActionGroup>
+     */
     protected function getCreateFormSchema(): array
     {
         return [];
     }
 
+    /**
+     * @return array<Component|FilamentActionsAction|ActionGroup>
+     */
     protected function getViewFormSchema(): array
     {
         return [];
     }
 
+    /**
+     * @return array<Component|FilamentActionsAction|ActionGroup>
+     */
     protected function getEditFormSchema(): array
     {
         return [];
     }
 
+    /**
+     * @return array<int, Action|\SolutionForest\FilamentTree\Actions\ActionGroup|FilamentActionsAction>
+     */
     protected function getTreeActions(): array
     {
         return array_merge(
@@ -235,24 +254,13 @@ trait TreePageTrait
         );
     }
 
+    /**
+     * @return array<int, CreateAction>
+     */
     protected function getActions(): array
     {
         return array_merge(
             ($this->hasCreateAction() ? [$this->getCreateAction()] : []),
         );
     }
-
-    // protected function mutateFormDataBeforeSave(array $data): array
-    // {
-    //     return $data;
-    // }
-
-    // protected function callHook(string $hook): void
-    // {
-    //     if (! method_exists($this, $hook)) {
-    //         return;
-    //     }
-
-    //     $this->{$hook}();
-    // }
 }

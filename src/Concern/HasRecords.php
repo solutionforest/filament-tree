@@ -5,13 +5,20 @@ namespace SolutionForest\FilamentTree\Concern;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection as SupportCollection;
 use Livewire\Attributes\On;
 use SolutionForest\FilamentTree\Support\Utils;
 
 trait HasRecords
 {
+    /**
+     * @var Collection<int, Model>|null
+     */
     protected ?Collection $records = null;
 
+    /**
+     * @return Collection<int, Model>|null
+     */
     #[On('refreshTree')]
     public function getRecords(): ?Collection
     {
@@ -36,41 +43,53 @@ trait HasRecords
         return $this->getSortedQuery()->find($key);
     }
 
-    public function getRootLayerRecords(): \Illuminate\Support\Collection
+    /**
+     * @return SupportCollection<int, Model>
+     */
+    public function getRootLayerRecords(): SupportCollection
     {
-        return collect($this->getRecords() ?? [])
-            ->filter(function (Model $record) {
-                if (method_exists($record, 'isRoot')) {
-                    return $record->isRoot();
-                }
-                if (method_exists($record, 'determineParentColumnName')) {
-                    return $record->getAttributeValue($record->determineParentColumnName()) == Utils::defaultParentId();
-                }
+        $records = $this->getRecords() ?? new Collection;
 
-                return $record->getAttributeValue('parent') === Utils::defaultParentId();
-            });
+        return $records->filter(function (Model $record): bool {
+            if (method_exists($record, 'isRoot')) {
+                return (bool) $record->isRoot();
+            }
+
+            return $record->getAttributeValue(Utils::determineParentColumnName($record)) == Utils::defaultParentId();
+        });
     }
 
+    /**
+     * @return Builder<Model>
+     */
     protected function getSortedQuery(): Builder
     {
         $query = $this->getWithRelationQuery();
         if (method_exists($this->getModel(), 'scopeOrdered')) {
-            return $this->getWithRelationQuery()->ordered();
+            $scoped = $query->scopes(['ordered']);
+
+            return $scoped instanceof Builder ? $scoped : $query;
         }
 
         return $query;
     }
 
+    /**
+     * @return Builder<Model>
+     */
     protected function getWithRelationQuery(): Builder
     {
         $query = $this->getTreeQuery();
-        if (method_exists($this->getModel(), 'children') && $this->getModel()::has('children')) {
+        if (method_exists($this->getModel(), 'children')) {
             return $query->with('children');
         }
 
         return $query;
     }
 
+    /**
+     * @return Builder<Model>
+     */
     protected function getTreeQuery(): Builder
     {
         return $this->getModel()::query();

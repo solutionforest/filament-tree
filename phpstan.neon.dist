@@ -1,11 +1,15 @@
-includes:
-    - phpstan-baseline.neon
-
 parameters:
-    level: 4
+    level: 10
     paths:
         - src
         - config
+        - phpstan/Fixtures
     tmpDir: build/phpstan
     checkOctaneCompatibility: true
     checkModelProperties: true
+    ignoreErrors:
+        # Filament widgets type $view as view-string but default to a string literal.
+        -
+            identifier: property.defaultValue
+            path: src/Widgets/Tree.php
+            message: '#Property .*\$view \(view-string\) does not accept default value of type string\.#'

@@ -150,15 +150,15 @@ class MakeTreePageCommand extends Command
             // $this->createView();
 
             // if (! $this->createPage()) {
-            //     return static::FAILURE;
+            //     return 1;
             // }
 
         } catch (FailureCommandOutput) {
-            return static::FAILURE;
+            return 1;
         } catch (\Throwable $e) {
             $this->components->error("Failed to create Filament tree page [{$this->fqn}]: {$e->getMessage()}");
 
-            return static::FAILURE;
+            return 1;
         }
 
         $this->components->info("Filament tree page [{$this->fqn}] created successfully.");
@@ -166,7 +166,7 @@ class MakeTreePageCommand extends Command
 
         if (filled($this->resourceFqn)) {
             $this->components->info("Make sure to register the page in [{$this->resourceFqn}::getPages()].");
-        } elseif (empty($this->panel->getPageNamespaces())) {
+        } elseif ($this->panel === null || empty($this->panel->getPageNamespaces())) {
             $this->components->info('Make sure to register the page with [pages()] or discover it with [discoverPages()] in the panel service provider.');
         }
 
@@ -178,12 +178,15 @@ class MakeTreePageCommand extends Command
 
         // $this->pageClass = (string) Str::of($this->page)->afterLast('\\');
 
-        return static::SUCCESS;
+        return 0;
     }
 
     protected function configureFqnEnd(): void
     {
-        $this->fqnEnd = (string) str($this->argument('name') ?? text(
+        $name = $this->argument('name');
+        $name = is_string($name) ? $name : null;
+
+        $this->fqnEnd = (string) str($name ?? text(
             label: 'What is the page name?',
             placeholder: 'CategoryTree',
             required: true,
@@ -197,21 +200,30 @@ class MakeTreePageCommand extends Command
 
     protected function configureModel(): void
     {
-        if ($this->option('model')) {
-            $this->modelFqnEnd = (string) str($this->option('model'))
+        $modelOption = $this->option('model');
+        if (is_string($modelOption) && $modelOption !== '') {
+            $this->modelFqnEnd = (string) str($modelOption)
                 ->trim('/')
                 ->trim('\\')
                 ->trim(' ')
                 ->studly()
                 ->replace('/', '\\');
 
-            $modelNamespace = $this->option('model-namespace') ?? 'App\\Models';
+            $modelNamespaceOption = $this->option('model-namespace');
+            $modelNamespace = is_string($modelNamespaceOption) && $modelNamespaceOption !== ''
+                ? $modelNamespaceOption
+                : 'App\\Models';
 
-            $this->modelFqn = "{$modelNamespace}\\{$this->modelFqnEnd}";
+            $modelFqn = $modelNamespace.'\\'.$this->modelFqnEnd;
+            if (is_a($modelFqn, Model::class, true)) {
+                $this->modelFqn = $modelFqn;
+            } else {
+                $this->modelFqn = $modelFqn; // @phpstan-ignore assign.propertyType (scaffolded FQN may not exist yet)
+            }
         } else {
             $modelFqns = discover_app_classes(parentClass: Model::class);
 
-            $this->modelFqn = suggest(
+            $suggestedModelFqn = suggest(
                 label: 'What is the model?',
                 options: function (string $search) use ($modelFqns): array {
                     $search = str($search)->trim()->replace(['\\', '/'], '');
@@ -229,6 +241,11 @@ class MakeTreePageCommand extends Command
                 required: true,
             );
 
+            if (! is_a($suggestedModelFqn, Model::class, true)) {
+                throw new FailureCommandOutput;
+            }
+
+            $this->modelFqn = $suggestedModelFqn;
             $this->modelFqnEnd = class_basename($this->modelFqn);
         }
 
@@ -279,7 +296,7 @@ class MakeTreePageCommand extends Command
 
         $this->resourceFqn = $this->askForResource(
             question: 'Which resource would you like to create this page in?',
-            initialResource: $this->option('resource'),
+            initialResource: is_string($this->option('resource')) ? $this->option('resource') : null,
         );
 
         $pluralResourceBasenameBeforeResource = (string) str($this->resourceFqn)
@@ -295,15 +312,15 @@ class MakeTreePageCommand extends Command
             $this->pagesNamespace = (string) str($this->resourceFqn)
                 ->beforeLast('\\')
                 ->append('\\Pages');
-            $this->pagesDirectory = (string) str((new ReflectionClass($this->resourceFqn))->getFileName())
+            $this->pagesDirectory = (string) str(($this->getResourceFileName()))
                 ->beforeLast(DIRECTORY_SEPARATOR)
-                ->append('/Pages');
+                ->append('/Pages');  // filename checked below
 
             return;
         }
 
         $this->pagesNamespace = "{$this->resourceFqn}\\Pages";
-        $this->pagesDirectory = (string) str((new ReflectionClass($this->resourceFqn))->getFileName())
+        $this->pagesDirectory = (string) str(($this->getResourceFileName()))
             ->beforeLast('.')
             ->append('/Pages');
     }
@@ -316,6 +333,10 @@ class MakeTreePageCommand extends Command
 
         if (filled($this->clusterFqn)) {
             return;
+        }
+
+        if ($this->panel === null) {
+            throw new FailureCommandOutput;
         }
 
         $directories = $this->panel->getPageDirectories();
@@ -340,7 +361,7 @@ class MakeTreePageCommand extends Command
             $namespaces,
         );
 
-        $this->pagesNamespace = search(
+        $selectedNamespace = search(
             label: 'Which namespace would you like to create this page in?',
             options: function (?string $search) use ($keyedNamespaces): array {
                 if (blank($search)) {
@@ -352,12 +373,17 @@ class MakeTreePageCommand extends Command
                 return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
             },
         );
+        if (! is_string($selectedNamespace) || $selectedNamespace === '') {
+            throw new FailureCommandOutput;
+        }
+
+        $this->pagesNamespace = $selectedNamespace;
         $this->pagesDirectory = $directories[array_search($this->pagesNamespace, $namespaces)];
     }
 
     protected function configureLocation(): void
     {
-        $this->fqn = $this->pagesNamespace.'\\'.$this->fqnEnd;
+        $this->fqn = $this->pagesNamespace.'\\'.$this->fqnEnd; // @phpstan-ignore assign.propertyType (generated class may not exist yet)
 
         // if ((! $this->hasResource)) {
         //     $componentLocations = FilamentCli::getComponentLocations();
@@ -429,5 +455,20 @@ class MakeTreePageCommand extends Command
             'fqn' => $this->fqn,
             'resourceFqn' => $this->resourceFqn,
         ]));
+    }
+
+    protected function getResourceFileName(): string
+    {
+        if ($this->resourceFqn === null) {
+            throw new FailureCommandOutput;
+        }
+
+        $filename = (new ReflectionClass($this->resourceFqn))->getFileName();
+
+        if ($filename === false) {
+            throw new FailureCommandOutput;
+        }
+
+        return $filename;
     }
 }

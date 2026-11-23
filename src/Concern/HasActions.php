@@ -13,12 +13,12 @@ use SolutionForest\FilamentTree\Contract\HasTree;
 trait HasActions
 {
     /**
-     * @var array<string, Action>
+     * @var array<string, Action|FilamentActionsAction>
      */
     protected array $cachedTreeToolbarActions = [];
 
     /**
-     * @var array<string, Action>
+     * @var array<string, Action|FilamentActionsAction>
      */
     protected array $cachedTreeActions = [];
 
@@ -27,21 +27,39 @@ trait HasActions
         $this->cachedTreeActions = [];
         $this->cachedTreeToolbarActions = [];
 
-        $configuringTreeActions = function ($actions, $extraArgs = []) {
+        /**
+         * @param  array<int, Action|ActionGroup|FilamentActionsAction>  $actions
+         * @param  array<string, mixed>  $extraArgs
+         * @return array<string, Action|FilamentActionsAction>
+         */
+        $configuringTreeActions = function (array $actions, array $extraArgs = []): array {
 
-            $configureResolvedAction = function ($action) use ($extraArgs) {
-
-                if (! empty($extraArgs) && method_exists($action, 'arguments')) {
-                    $action = $action->arguments($extraArgs);
+            $configureResolvedAction = function (Action|ActionGroup|FilamentActionsAction $action) use ($extraArgs): Action|FilamentActionsAction {
+                $arguments = [];
+                foreach ($extraArgs as $key => $value) {
+                    if (is_string($key)) {
+                        $arguments[$key] = $value;
+                    }
+                }
+                if ($arguments !== [] && method_exists($action, 'arguments')) {
+                    $configured = $action->arguments($arguments);
+                    if ($configured instanceof Action || $configured instanceof ActionGroup || $configured instanceof FilamentActionsAction) {
+                        $action = $configured;
+                    }
                 }
 
                 // Set tree on action
                 if (method_exists($action, 'tree')) {
-                    $action = $action->tree($this->getCachedTree());
-                }
-                // Set livewire on action
-                else {
+                    $configured = $action->tree($this->getCachedTree());
+                    if ($configured instanceof ActionGroup || $configured instanceof FilamentActionsAction) {
+                        $action = $configured;
+                    }
+                } elseif (method_exists($action, 'livewire')) {
                     $action = $action->livewire($this);
+                }
+
+                if (! $action instanceof FilamentActionsAction) {
+                    throw new ActionNotResolvableException('Tree actions must resolve to a Filament action.');
                 }
 
                 return $action;
@@ -53,7 +71,7 @@ trait HasActions
                     Action::class,
                     FilamentActionsAction::class,
                 ])
-                ->flatMap(function (ActionGroup|Action|FilamentActionsAction $action) {
+                ->flatMap(function (ActionGroup|Action|FilamentActionsAction $action): array {
                     if ($action instanceof ActionGroup) {
                         return $action->getFlatActions();
                     }
@@ -61,13 +79,13 @@ trait HasActions
                     return [$action];
                 })
                 // Configure action
-                ->map(function ($action) {
+                ->map(function (Action|FilamentActionsAction $action): Action|FilamentActionsAction {
                     $this->configureTreeAction($action);
 
                     return $action;
                 })
                 // Key by action name (resolve used)
-                ->mapWithKeys(fn (Action|FilamentActionsAction $action) => [
+                ->mapWithKeys(fn (Action|FilamentActionsAction $action): array => [
                     $action->getName() => $configureResolvedAction($action),
                 ])
                 ->all();
@@ -78,31 +96,40 @@ trait HasActions
 
     }
 
+    /**
+     * @param  array<string, mixed>  $action
+     * @param  array<int, FilamentActionsAction>  $parentActions
+     */
     protected function resolveAction(array $action, array $parentActions): ?FilamentActionsAction
     {
         if ($this instanceof HasTree) {
 
             $resolvedAction = null;
 
+            $context = is_array($action['context'] ?? null) ? $action['context'] : [];
+            $arguments = is_array($action['arguments'] ?? null) ? $action['arguments'] : [];
+            $name = $action['name'] ?? null;
+
             if (
-                filled($action['context']['tree'] ?? null) ||
-                filled($action['arguments']['treeToolbar'] ?? null)
+                filled($context['tree'] ?? null) ||
+                filled($arguments['treeToolbar'] ?? null)
             ) {
 
-                if (! isset($action['name']) || empty($action['name'])) {
+                if (! is_string($name) || $name === '') {
                     throw new ActionNotResolvableException('Action name is not specified.');
                 }
 
-                if (($action['arguments']['treeToolbar'] ?? false) === true) {
-                    $resolvedAction = $this->cachedTreeToolbarActions[$action['name']] ?? null;
+                if (($arguments['treeToolbar'] ?? false) === true) {
+                    $resolvedAction = $this->cachedTreeToolbarActions[$name] ?? null;
                 } else {
-                    $resolvedAction = $this->cachedTreeActions[$action['name']] ?? null;
+                    $resolvedAction = $this->cachedTreeActions[$name] ?? null;
                 }
 
-                if ($resolvedAction) {
+                if ($resolvedAction instanceof FilamentActionsAction) {
 
-                    if (filled($action['context']['recordKey'] ?? null)) {
-                        $record = $this->getTreeRecord($action['context']['recordKey']);
+                    $recordKey = $context['recordKey'] ?? null;
+                    if (filled($recordKey) && (is_string($recordKey) || is_int($recordKey))) {
+                        $record = $this->getTreeRecord((string) $recordKey);
 
                         $resolvedAction->getRootGroup()?->record($record) ?? $resolvedAction->record($record);
                     }
@@ -121,17 +148,32 @@ trait HasActions
     /**
      * @deprecated Use `callMountedAction()` instead.
      */
-    public function callMountedTreeAction(?string $arguments = null)
+    public function callMountedTreeAction(?string $arguments = null): mixed
     {
-        return $this->callMountedAction($arguments);
+        $parsed = $arguments !== null ? json_decode($arguments, true) : [];
+        if (! is_array($parsed)) {
+            $parsed = [];
+        }
+
+        $typed = [];
+        foreach ($parsed as $key => $value) {
+            if (is_string($key)) {
+                $typed[$key] = $value;
+            }
+        }
+
+        return $this->callMountedAction($typed);
     }
 
     /**
      * @deprecated Version 3.x.x
      */
-    public function mountedTreeActionRecord($record): void {}
+    public function mountedTreeActionRecord(mixed $record): void {}
 
-    public function mountTreeAction(string $name, ?string $record = null, array $arguments = [])
+    /**
+     * @param  array<string, mixed>  $arguments
+     */
+    public function mountTreeAction(string $name, ?string $record = null, array $arguments = []): mixed
     {
         return $this->mountAction($name, $arguments, context: [
             'tree' => true,
@@ -147,11 +189,17 @@ trait HasActions
         return $this->mountedActionShouldOpenModal($mountedAction);
     }
 
+    /**
+     * @return array<string, Action|FilamentActionsAction>
+     */
     public function getCachedTreeActions(): array
     {
         return $this->cachedTreeActions;
     }
 
+    /**
+     * @return array<string, Action|FilamentActionsAction>
+     */
     public function getCachedTreeToolbarActions(): array
     {
         return $this->cachedTreeToolbarActions;
@@ -160,7 +208,7 @@ trait HasActions
     /**
      * @deprecated Use `getMountedAction()` instead.
      */
-    public function getMountedTreeAction(?int $actionNestingIndex = null): ?Action
+    public function getMountedTreeAction(?int $actionNestingIndex = null): ?FilamentActionsAction
     {
         return $this->getMountedAction($actionNestingIndex);
     }
@@ -175,10 +223,22 @@ trait HasActions
 
     /**
      * @deprecated Use `($mountedAction = $this->getMountedAction()) ? [$this->getMountedActionSchemaName() => $this->getMountedActionSchema(0, $mountedAction)] : []` instead.
+     *
+     * @return array<string, Schema>
      */
     protected function getHasActionsForms(): array
     {
-        return ($mountedAction = $this->getMountedAction()) ? [$this->getMountedActionSchemaName() => $this->getMountedActionSchema(0, $mountedAction)] : [];
+        $mountedAction = $this->getMountedAction();
+        if ($mountedAction === null) {
+            return [];
+        }
+
+        $schema = $this->getMountedActionSchema(0, $mountedAction);
+        if ($schema === null) {
+            return [];
+        }
+
+        return [$this->getMountedActionSchemaName() => $schema];
     }
 
     /**
@@ -186,7 +246,17 @@ trait HasActions
      */
     protected function popMountedTreeAction(): ?string
     {
-        return array_pop($this->mountedActions);
+        $mountedActions = $this->mountedActions ?? [];
+        $action = array_pop($mountedActions);
+        $this->mountedActions = $mountedActions;
+
+        if (! is_array($action)) {
+            return null;
+        }
+
+        $name = $action['name'] ?? null;
+
+        return is_string($name) ? $name : null;
     }
 
     /**
@@ -217,7 +287,14 @@ trait HasActions
      */
     public function getMountedTreeActionRecordKey(): int|string|null
     {
-        return $this->getMountedAction()?->getRecord()?->getKey() ?? null;
+        $record = $this->getMountedAction()?->getRecord();
+        if (! $record instanceof Model) {
+            return null;
+        }
+
+        $key = $record->getKey();
+
+        return is_int($key) || is_string($key) ? $key : null;
     }
 
     /**
@@ -225,7 +302,9 @@ trait HasActions
      */
     public function getMountedTreeActionRecord(): ?Model
     {
-        return $this->getMountedAction()?->getRecord();
+        $record = $this->getMountedAction()?->getRecord();
+
+        return $record instanceof Model ? $record : null;
     }
 
     /**
@@ -243,10 +322,20 @@ trait HasActions
             $name = $firstName;
         }
 
-        return $this->findTreeAction($name)?->record($this->getMountedTreeActionRecord());
+        if (! is_string($name)) {
+            return null;
+        }
+
+        $action = $this->findTreeAction($name);
+
+        if (! $action instanceof Action) {
+            return null;
+        }
+
+        return $action->record($this->getMountedAction()?->getRecord());
     }
 
-    protected function findTreeAction(string $name): ?Action
+    protected function findTreeAction(string $name): Action|FilamentActionsAction|null
     {
         $actions = $this->getCachedTreeActions();
 
@@ -256,21 +345,7 @@ trait HasActions
             return $action;
         }
 
-        foreach ($actions as $action) {
-            if (! $action instanceof ActionGroup) {
-                continue;
-            }
-
-            $groupedAction = $action->getActions()[$name] ?? null;
-
-            if (! $groupedAction) {
-                continue;
-            }
-
-            return $groupedAction;
-        }
-
-        return null;
+        return $this->getCachedTreeToolbarActions()[$name] ?? null;
     }
 
     /**
@@ -285,12 +360,17 @@ trait HasActions
 
     /**
      * Action for each record
+     *
+     * @return array<int, Action|ActionGroup|FilamentActionsAction>
      */
     protected function getTreeActions(): array
     {
         return [];
     }
 
+    /**
+     * @return array<int, Action|ActionGroup|FilamentActionsAction>
+     */
     protected function getTreeToolbarActions(): array
     {
         return [];

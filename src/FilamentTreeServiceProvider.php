@@ -30,7 +30,7 @@ class FilamentTreeServiceProvider extends PackageServiceProvider
             ]);
     }
 
-    public function boot()
+    public function boot(): void
     {
         parent::boot();
 
@@ -46,7 +46,7 @@ class FilamentTreeServiceProvider extends PackageServiceProvider
         ], 'solution-forest/filament-tree');
     }
 
-    protected function registerBlueprintMacros()
+    protected function registerBlueprintMacros(): void
     {
         Blueprint::mixin(new BlueprintMarcos);
     }

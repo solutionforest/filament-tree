@@ -2,10 +2,14 @@
 
 namespace SolutionForest\FilamentTree\Resources\Pages;
 
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Navigation\NavigationGroup;
 use Filament\Navigation\NavigationItem;
+use Filament\Pages\Page as FilamentPage;
 use Filament\Resources\Pages\Page as BasePage;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Model;
 use SolutionForest\FilamentTree\Actions\DeleteAction;
@@ -26,18 +30,27 @@ abstract class TreePage extends BasePage implements HasTree
 
     protected string $view = 'filament-tree::pages.tree';
 
+    /**
+     * @return array<Component|Action|ActionGroup>
+     */
     protected function getFormSchema(): array
     {
-        return static::getResource()::form(Schema::make($this))->getComponents();
+        $schema = static::getResource()::form(Schema::make($this));
+
+        return $schema instanceof Schema ? $schema->getComponents() : [];
     }
 
+    /**
+     * @return array<Component|Action|ActionGroup>
+     */
     protected function getViewFormSchema(): array
     {
         $resource = static::getResource();
         try {
             if (method_exists($resource, 'infolist')) {
-                $infolistSchema = $resource::infolist(Schema::make($this))->getComponents();
-                if ($infolistSchema && count($infolistSchema) > 0) {
+                $infolist = $resource::infolist(Schema::make($this));
+                $infolistSchema = $infolist instanceof Schema ? $infolist->getComponents() : [];
+                if ($infolistSchema !== []) {
                     return $infolistSchema;
                 }
             }
@@ -54,7 +67,10 @@ abstract class TreePage extends BasePage implements HasTree
     public function getSubNavigation(): array
     {
         if (filled($cluster = static::getCluster())) {
-            return $this->generateNavigationItems($cluster::getClusteredComponents());
+            /** @var array<class-string<FilamentPage>> $components */
+            $components = $cluster::getClusteredComponents();
+
+            return $this->generateNavigationItems($components);
         }
 
         return [];
@@ -62,27 +78,29 @@ abstract class TreePage extends BasePage implements HasTree
 
     protected function configureCreateAction(CreateAction $action): CreateAction
     {
+        $label = static::getResource()::getModelLabel();
+
         return $this->traitConfigureCreateAction($action)
             ->authorize(static::getResource()::canCreate())
-            ->modelLabel($this->getModelLabel());
+            ->modelLabel(is_string($label) ? $label : null);
     }
 
     protected function configureDeleteAction(DeleteAction $action): DeleteAction
     {
         return $this->traitConfigureDeleteAction($action)
-            ->authorize(fn (Model $record): bool => static::getResource()::canDelete($record));
+            ->authorize(fn (Model $record): bool => (bool) static::getResource()::canDelete($record));
     }
 
     protected function configureViewAction(ViewAction $action): ViewAction
     {
         return $this->traitConfigureViewAction($action)
-            ->authorize(fn (Model $record): bool => static::getResource()::canView($record));
+            ->authorize(fn (Model $record): bool => (bool) static::getResource()::canView($record));
     }
 
     protected function configureEditAction(EditAction $action): EditAction
     {
         return $this->traitConfigureEditAction($action)
-            ->authorize(fn (Model $record): bool => static::getResource()::canEdit($record));
+            ->authorize(fn (Model $record): bool => (bool) static::getResource()::canEdit($record));
     }
 
     protected function hasDeleteAction(): bool
@@ -100,8 +118,16 @@ abstract class TreePage extends BasePage implements HasTree
         return false;
     }
 
+    /**
+     * @return class-string<Model>
+     */
     public function getModel(): string
     {
-        return static::getResource()::getModel();
+        $model = static::getResource()::getModel();
+        if (! is_string($model) || ! is_a($model, Model::class, true)) {
+            throw new \RuntimeException('The resource model must be an Eloquent model class.');
+        }
+
+        return $model;
     }
 }

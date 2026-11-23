@@ -2,9 +2,11 @@
 
 namespace SolutionForest\FilamentTree\Components;
 
+use Filament\Actions\Action as FilamentActionsAction;
 use Filament\Actions\ActionGroup as FilamentActionsActionGroup;
 use Filament\Support\Components\ViewComponent;
 use Illuminate\Database\Eloquent\Model;
+use SolutionForest\FilamentTree\Actions\Action;
 use SolutionForest\FilamentTree\Actions\ActionGroup;
 use SolutionForest\FilamentTree\Concern\BelongsToLivewire;
 use SolutionForest\FilamentTree\Contract\HasTree;
@@ -20,8 +22,14 @@ class Tree extends ViewComponent
 
     protected int $maxDepth = 999;
 
+    /**
+     * @var array<int, Action|ActionGroup|FilamentActionsAction|FilamentActionsActionGroup>
+     */
     protected array $actions = [];
 
+    /**
+     * @var array<int, Action|ActionGroup|FilamentActionsAction|FilamentActionsActionGroup>
+     */
     protected array $toolbarActions = [];
 
     public const LOADING_TARGETS = ['activeLocale'];
@@ -33,7 +41,7 @@ class Tree extends ViewComponent
 
     public static function make(HasTree $livewire): static
     {
-        $result = app(static::class, ['livewire' => $livewire]);
+        $result = new static($livewire); // @phpstan-ignore new.static (public factory used by component subclasses)
 
         $result->configure();
 
@@ -47,6 +55,9 @@ class Tree extends ViewComponent
         return $this;
     }
 
+    /**
+     * @param  array<int, Action|ActionGroup|FilamentActionsAction|FilamentActionsActionGroup>  $actions
+     */
     public function actions(array $actions): static
     {
         $this->actions = $actions;
@@ -54,6 +65,9 @@ class Tree extends ViewComponent
         return $this;
     }
 
+    /**
+     * @param  array<int, Action|ActionGroup|FilamentActionsAction|FilamentActionsActionGroup>  $actions
+     */
     public function toolbarActions(array $actions): static
     {
         $this->toolbarActions = $actions;
@@ -66,21 +80,24 @@ class Tree extends ViewComponent
         return $this->maxDepth;
     }
 
+    /**
+     * @return array<int, Action|ActionGroup|FilamentActionsAction|FilamentActionsActionGroup>
+     */
     public function getActions(): array
     {
         return $this->actions;
     }
 
-    public function getAction($name)
+    public function getAction(string $name): Action|ActionGroup|FilamentActionsAction|FilamentActionsActionGroup|null
     {
         foreach ($this->actions as $action) {
-
-            if ($action instanceof FilamentActionsActionGroup || $action instanceof ActionGroup) {
-                if ($groupedAction = collect($action->getFlatActions())->get($name)) {
+            if ($action instanceof FilamentActionsActionGroup) {
+                $groupedAction = $action->getFlatActions()[$name] ?? null;
+                if ($groupedAction) {
                     return $groupedAction;
-                } else {
-                    continue;
                 }
+
+                continue;
             }
 
             if ($action->getName() === $name) {
@@ -91,21 +108,24 @@ class Tree extends ViewComponent
         return null;
     }
 
+    /**
+     * @return array<int, Action|ActionGroup|FilamentActionsAction|FilamentActionsActionGroup>
+     */
     public function getToolbarActions(): array
     {
         return $this->toolbarActions;
     }
 
-    public function getToolbarAction($name)
+    public function getToolbarAction(string $name): Action|ActionGroup|FilamentActionsAction|FilamentActionsActionGroup|null
     {
         foreach ($this->toolbarActions as $action) {
-
-            if ($action instanceof FilamentActionsActionGroup || $action instanceof ActionGroup) {
-                if ($groupedAction = collect($action->getFlatActions())->get($name)) {
+            if ($action instanceof FilamentActionsActionGroup) {
+                $groupedAction = $action->getFlatActions()[$name] ?? null;
+                if ($groupedAction) {
                     return $groupedAction;
-                } else {
-                    continue;
                 }
+
+                continue;
             }
 
             if ($action->getName() === $name) {
@@ -116,6 +136,9 @@ class Tree extends ViewComponent
         return null;
     }
 
+    /**
+     * @return class-string<Model>
+     */
     public function getModel(): string
     {
         return $this->getLivewire()->getModel();
@@ -127,7 +150,13 @@ class Tree extends ViewComponent
             return null;
         }
 
-        return $record->getAttributeValue($record->getKeyName());
+        $key = $record->getAttributeValue($record->getKeyName());
+
+        if ($key === null) {
+            return null;
+        }
+
+        return is_scalar($key) ? (string) $key : null;
     }
 
     public function getParentKey(?Model $record): ?string
@@ -136,6 +165,12 @@ class Tree extends ViewComponent
             return null;
         }
 
-        return $record->getAttributeValue((method_exists($record, 'determineParentKey') ? $record->determineParentColumnName() : Utils::parentColumnName()));
+        $key = $record->getAttributeValue(Utils::determineParentColumnName($record));
+
+        if ($key === null) {
+            return null;
+        }
+
+        return is_scalar($key) ? (string) $key : null;
     }
 }

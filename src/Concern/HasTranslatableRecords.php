@@ -13,6 +13,9 @@ trait HasTranslatableRecords
         HasRecords::resolveTreeRecord as traitResolveTreeRecord;
     }
 
+    /**
+     * @return Collection<int, Model>|null
+     */
     public function getRecords(): ?Collection
     {
         $records = $this->traitGetRecords();
@@ -36,24 +39,32 @@ trait HasTranslatableRecords
 
     private function updateModelTranslation(?Model $record = null): void
     {
-        if ($record) {
-            if (method_exists($record, 'setLocale') && $activeLocale = $this->getActiveLocale()) {
-                $record->setLocale($activeLocale);
+        if ($record === null) {
+            return;
+        }
+
+        if (method_exists($record, 'setLocale') && $activeLocale = $this->getActiveLocale()) {
+            $record->setLocale($activeLocale);
+        }
+
+        foreach ($record->getRelations() as $item) {
+            if ($item instanceof Model) {
+                $this->updateModelTranslation($item);
+
+                continue;
             }
 
-            // relationships
-            foreach ($record->getRelations() as $relationKey => $item) {
-                if (is_array($item) || $item instanceof Arrayable) {
-                    foreach ($item as $relationRecord) {
-                        if ($relationRecord instanceof Model) {
+            if ($item instanceof Arrayable) {
+                $item = $item->toArray();
+            }
 
-                            $this->updateModelTranslation($relationRecord);
-                        }
-                    }
+            if (! is_iterable($item)) {
+                continue;
+            }
 
-                } elseif (! empty($item)) {
-
-                    $this->updateModelTranslation($item);
+            foreach ($item as $relationRecord) {
+                if ($relationRecord instanceof Model) {
+                    $this->updateModelTranslation($relationRecord);
                 }
             }
         }

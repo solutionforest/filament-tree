@@ -25,106 +25,143 @@ trait Translatable
 
     protected function setActiveLocale(): void
     {
-        $this->activeLocale = method_exists($this, 'getDefaultTranslatableLocale')
+        $locale = method_exists($this, 'getDefaultTranslatableLocale')
             ? $this->getDefaultTranslatableLocale()
             : app()->getLocale();
+
+        $this->activeLocale = is_string($locale) ? $locale : null;
     }
 
-    public function hydrateTranslatable()
+    public function hydrateTranslatable(): void
     {
         //
     }
 
-    public function dehydrateTranslatable()
+    public function dehydrateTranslatable(): void
     {
         //
     }
 
     protected function afterConfiguredCreateAction(CreateAction $action): CreateAction
     {
-        /** @var CreateAction */
+        /** @var CreateAction $action */
         $action = parent::afterConfiguredCreateAction($action);
 
-        if (method_exists($action, 'using')) {
-            $model = $action->getModel();
-            $action->using(function (array $data, $livewire) use ($model) {
-                $translatableContentDriver = null;
-                if (method_exists($livewire, 'makeFilamentTranslatableContentDriver')) {
-                    $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
-                } elseif (class_exists('Filament\\SpatieLaravelTranslatableContentDriver')) {
-                    $translatableContentDriver = app('Filament\\SpatieLaravelTranslatableContentDriver');
+        $modelClass = $action->getModel();
+        $action->using(function (array $data, mixed $livewire) use ($modelClass): Model {
+            if ($modelClass === null) {
+                throw new \RuntimeException('A model class is required to create a translatable tree record.');
+            }
+
+            $record = null;
+            if (is_object($livewire) && method_exists($livewire, 'makeFilamentTranslatableContentDriver')) {
+                $driver = $livewire->makeFilamentTranslatableContentDriver();
+                if (is_object($driver) && method_exists($driver, 'makeRecord')) {
+                    $record = $driver->makeRecord($modelClass, $data);
+                }
+            } elseif (class_exists('Filament\\SpatieLaravelTranslatableContentDriver')) {
+                $driver = app('Filament\\SpatieLaravelTranslatableContentDriver');
+                if (is_object($driver) && method_exists($driver, 'makeRecord')) {
+                    $record = $driver->makeRecord($modelClass, $data);
+                }
+            }
+
+            if (! $record instanceof Model) {
+                $modelInstance = app($modelClass);
+                if (! $modelInstance instanceof Model) {
+                    throw new \RuntimeException('Unable to resolve the translatable tree model.');
                 }
 
-                if ($translatableContentDriver) {
-                    $record = $translatableContentDriver->makeRecord($model, $data);
-                } else {
-                    if (method_exists($model, 'getTranslatableAttributes')) {
-                        foreach (app($model)->getTranslatableAttributes() as $attr) {
-                            $data[$attr] = array_merge(
-                                [$this->getActiveLocale() => $data[$attr]],
-                                $this->getActiveLocale() !== app()->getFallbackLocale() ? [app()->getFallbackLocale() => $data[$attr]] : [],
-                            );
+                if (method_exists($modelInstance, 'getTranslatableAttributes')) {
+                    $attributes = $modelInstance->getTranslatableAttributes();
+                    if (is_iterable($attributes)) {
+                        foreach ($attributes as $attr) {
+                            if (! is_string($attr)) {
+                                continue;
+                            }
+
+                            $current = $data[$attr] ?? null;
+                            $translations = [$this->getActiveLocale() => $current];
+                            if ($this->getActiveLocale() !== app()->getFallbackLocale()) {
+                                $translations[app()->getFallbackLocale()] = $current;
+                            }
+                            $data[$attr] = $translations;
                         }
                     }
-                    $record = new $model;
-                    $record->fill($data);
                 }
 
-                $record->save();
+                $record = new $modelClass;
+                $record->fill(self::stringKeyed($data));
+            }
 
-                return $record;
-            });
-        }
+            $record->save();
+
+            return $record;
+        });
 
         return $action;
     }
 
     protected function afterConfiguredEditAction(EditAction $action): EditAction
     {
-        /** @var EditAction */
+        /** @var EditAction $action */
         $action = parent::afterConfiguredEditAction($action);
 
         $action->mutateRecordDataUsing(function (array $data, Model $record) {
             return $this->mutateRecordData($data, $record);
         });
 
-        if (method_exists($action, 'using')) {
-            $action->using(function (array $data, Model $record, $action, $livewire) {
-
-                $translatableContentDriver = null;
-                if (method_exists($livewire, 'makeFilamentTranslatableContentDriver')) {
-                    $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
-                } elseif (class_exists('Filament\\SpatieLaravelTranslatableContentDriver')) {
-                    $translatableContentDriver = app('Filament\\SpatieLaravelTranslatableContentDriver');
+        $action->using(function (array $data, Model $record, mixed $action, mixed $livewire): void {
+            $updated = false;
+            if (is_object($livewire) && method_exists($livewire, 'makeFilamentTranslatableContentDriver')) {
+                $driver = $livewire->makeFilamentTranslatableContentDriver();
+                if (is_object($driver) && method_exists($driver, 'updateRecord')) {
+                    $driver->updateRecord($record, $data);
+                    $updated = true;
                 }
+            } elseif (class_exists('Filament\\SpatieLaravelTranslatableContentDriver')) {
+                $driver = app('Filament\\SpatieLaravelTranslatableContentDriver');
+                if (is_object($driver) && method_exists($driver, 'updateRecord')) {
+                    $driver->updateRecord($record, $data);
+                    $updated = true;
+                }
+            }
 
-                if ($translatableContentDriver) {
-                    $translatableContentDriver->updateRecord($record, $data);
-                } else {
-                    // Preventing filmanet action not mutating the data before save
-                    if ($action && method_exists($action, 'getMutateFormDataBeforeSave')) {
-                        $data = $action->evaluate($action->getMutateFormDataBeforeSave(), ['data' => $data]);
-                    }
+            if ($updated) {
+                return;
+            }
 
-                    $record->fill($data);
-                    if (method_exists($record, 'setTranslation') &&
-                        method_exists($record, 'getTranslatableAttributes')
-                    ) {
-                        foreach ($record->getTranslatableAttributes() as $attr) {
-                            $record->setTranslation($attr, $this->getActiveLocale(), $data[$attr]);
+            // Preventing filament action not mutating the data before save
+            if (is_object($action) && method_exists($action, 'getMutateFormDataBeforeSave') && method_exists($action, 'evaluate')) {
+                $mutated = $action->evaluate($action->getMutateFormDataBeforeSave(), ['data' => $data]);
+                if (is_array($mutated)) {
+                    $data = $mutated;
+                }
+            }
+
+            $record->fill(self::stringKeyed($data));
+            if (method_exists($record, 'setTranslation') &&
+                method_exists($record, 'getTranslatableAttributes')
+            ) {
+                $attributes = $record->getTranslatableAttributes();
+                if (is_iterable($attributes)) {
+                    foreach ($attributes as $attr) {
+                        if (! is_string($attr)) {
+                            continue;
                         }
+                        $record->setTranslation($attr, $this->getActiveLocale(), $data[$attr] ?? null);
                     }
-                    $record->save();
                 }
-            });
-        }
+            }
+            $record->save();
+        });
 
         return $action;
     }
 
     protected function afterConfiguredViewAction(ViewAction $action): ViewAction
     {
-        /** @var ViewAction */
+        /** @var ViewAction $action */
         $action = parent::afterConfiguredViewAction($action);
 
         $action->mutateRecordDataUsing(function (array $data, Model $record) {
@@ -134,14 +171,42 @@ trait Translatable
         return $action;
     }
 
+    /**
+     * @param  array<int|string, mixed>  $data
+     * @return array<string, mixed>
+     */
     private function mutateRecordData(array $data, Model $record): array
     {
+        $data = self::stringKeyed($data);
+
         if (method_exists($record, 'getTranslatableAttributes')) {
-            foreach ($record->getTranslatableAttributes() as $attr) {
-                $data[$attr] = $record->getAttributeValue($attr);
+            $attributes = $record->getTranslatableAttributes();
+            if (is_iterable($attributes)) {
+                foreach ($attributes as $attr) {
+                    if (! is_string($attr)) {
+                        continue;
+                    }
+                    $data[$attr] = $record->getAttributeValue($attr);
+                }
             }
         }
 
         return $data;
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private static function stringKeyed(array $data): array
+    {
+        $keyed = [];
+        foreach ($data as $key => $value) {
+            if (is_string($key)) {
+                $keyed[$key] = $value;
+            }
+        }
+
+        return $keyed;
     }
 }

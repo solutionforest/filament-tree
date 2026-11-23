@@ -16,17 +16,19 @@ trait InteractWithTree
     use HasHeading;
     use HasRecords;
 
-    // protected bool $hasMounted = false;
-
     protected Tree $tree;
 
-    public function bootInteractWithTree()
+    public function bootInteractWithTree(): void
     {
-        $this->tree = Tree::configureUsing(
+        $tree = Tree::configureUsing(
             Closure::fromCallable([static::class, 'tree']),
             fn (): Tree => $this->makeTree()
                 ->maxDepth(static::getMaxDepth())
         );
+
+        $this->tree = $tree instanceof Tree
+            ? $tree
+            : $this->makeTree()->maxDepth(static::getMaxDepth());
 
         // Fill actions and toolbar actions if not set in the tree configurator
         if (empty($this->tree->getActions())) {
@@ -35,14 +37,6 @@ trait InteractWithTree
         if (empty($this->tree->getToolbarActions())) {
             $this->tree->toolbarActions($this->getTreeToolbarActions());
         }
-
-        // $this->cacheTreeActions();
-
-        // if ($this->hasMounted) {
-        //     return;
-        // }
-
-        // $this->hasMounted = true;
     }
 
     public function mountInteractsWithTree(): void {}
@@ -71,7 +65,9 @@ trait InteractWithTree
             return '';
         }
 
-        return $record->{(method_exists($record, 'determineTitleColumnName') ? $record->determineTitleColumnName() : 'title')};
+        $title = $record->getAttributeValue(Utils::determineTitleColumnName($record));
+
+        return $title === null ? '' : (is_scalar($title) ? (string) $title : '');
     }
 
     public function getTreeRecordDescription(?Model $record = null): string|HtmlString|null
@@ -85,7 +81,9 @@ trait InteractWithTree
             return null;
         }
 
-        return $record->{(method_exists($record, 'determineIconColumnName') ? $record->determineIconColumnName() : 'icon')};
+        $icon = $record->getAttributeValue(Utils::determineIconColumnName($record));
+
+        return is_string($icon) ? $icon : null;
     }
 
     public function getRecordKey(?Model $record): ?string
@@ -110,36 +108,44 @@ trait InteractWithTree
 
     /**
      * Update the tree list.
+     *
+     * @param  array<int|string, mixed>|null  $list
+     * @return array{reload: bool}
      */
     public function updateTree(?array $list = null): array
     {
         $needReload = false;
         if ($list) {
-            $records = $this->getRecords()->keyBy(fn ($record) => $record->getAttributeValue($record->getKeyName()));
+            $records = $this->getRecords()?->keyBy(function (Model $record): int|string {
+                $key = $record->getAttributeValue($record->getKeyName());
+
+                return is_int($key) || is_string($key) ? $key : (is_scalar($key) ? (string) $key : '');
+            }) ?? collect();
 
             $unnestedArr = [];
             $defaultParentId = $this->getTreeRootLevelKey();
 
             $this->unnestArray($unnestedArr, $list, $defaultParentId);
 
-            $unnestedArrData = collect($unnestedArr)
-                ->map(fn (array $data, $id) => ['data' => $data, 'model' => $records->get($id)])
-                ->filter(fn (array $arr) => ! is_null($arr['model']));
-            foreach ($unnestedArrData as $arr) {
-                $model = $arr['model'];
-                [$newParentId, $newOrder] = [$arr['data']['parent_id'], $arr['data']['order']];
-                if ($model instanceof Model) {
-                    $parentColumnName = method_exists($model, 'determineParentColumnName') ? $model->determineParentColumnName() : Utils::parentColumnName();
-                    $orderColumnName = method_exists($model, 'determineOrderColumnName') ? $model->determineOrderColumnName() : Utils::orderColumnName();
-                    $newParentId = $newParentId === $defaultParentId && method_exists($model, 'defaultParentKey') ? $model::defaultParentKey() : $newParentId;
+            foreach ($unnestedArr as $id => $data) {
+                $model = $records->get($id);
+                if (! $model instanceof Model) {
+                    continue;
+                }
 
-                    $model->{$parentColumnName} = $newParentId;
-                    $model->{$orderColumnName} = $newOrder;
-                    if ($model->isDirty([$parentColumnName, $orderColumnName])) {
-                        $model->save();
+                [$newParentId, $newOrder] = [$data['parent_id'], $data['order']];
+                $parentColumnName = Utils::determineParentColumnName($model);
+                $orderColumnName = Utils::determineOrderColumnName($model);
+                $newParentId = $newParentId === $defaultParentId
+                    ? Utils::defaultParentKey($model)
+                    : $newParentId;
 
-                        $needReload = true;
-                    }
+                $model->{$parentColumnName} = $newParentId;
+                $model->{$orderColumnName} = $newOrder;
+                if ($model->isDirty([$parentColumnName, $orderColumnName])) {
+                    $model->save();
+
+                    $needReload = true;
                 }
             }
         }
@@ -159,17 +165,29 @@ trait InteractWithTree
 
     /**
      * Unnesting the tree array.
+     *
+     * @param  array<int|string, array{parent_id: mixed, order: int}>  $result
+     * @param  array<int|string, mixed>  $current
      */
-    private function unnestArray(array &$result, array $current, $parent): void
+    private function unnestArray(array &$result, array $current, mixed $parent): void
     {
         foreach ($current as $index => $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
             $key = data_get($item, 'id');
+            if (! is_int($key) && ! is_string($key)) {
+                continue;
+            }
+
             $result[$key] = [
                 'parent_id' => $parent,
-                'order' => $index + 1,
+                'order' => is_int($index) ? $index + 1 : 1,
             ];
-            if (isset($item['children']) && count($item['children'])) {
-                $this->unnestArray($result, $item['children'], $key);
+            $children = $item['children'] ?? null;
+            if (is_array($children) && $children !== []) {
+                $this->unnestArray($result, $children, $key);
             }
         }
     }

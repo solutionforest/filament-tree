@@ -8,7 +8,10 @@ use SolutionForest\FilamentTree\Actions\Action;
 
 trait HasEmptyState
 {
-    protected array $cachedTreeEmptyStateActions;
+    /**
+     * @var array<string, Action>
+     */
+    protected array $cachedTreeEmptyStateActions = [];
 
     public function cacheTreeEmptyStateActions(): void
     {
@@ -19,13 +22,24 @@ trait HasEmptyState
 
         $this->cachedTreeEmptyStateActions = [];
 
+        if (! is_array($actions)) {
+            return;
+        }
+
         foreach ($actions as $action) {
+            if (! $action instanceof Action) {
+                continue;
+            }
+
             $action->tree($this->getCachedTree());
 
             $this->cachedTreeEmptyStateActions[$action->getName()] = $action;
         }
     }
 
+    /**
+     * @return array<string, Action>
+     */
     public function getCachedTreeEmptyStateActions(): array
     {
         return $this->cachedTreeEmptyStateActions;
@@ -41,6 +55,9 @@ trait HasEmptyState
         return null;
     }
 
+    /**
+     * @return array<Action>
+     */
     protected function getTreeEmptyStateActions(): array
     {
         return [];

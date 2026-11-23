@@ -3,9 +3,10 @@
 namespace SolutionForest\FilamentTree\Concern;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use SolutionForest\FilamentTree\Support\Utils;
@@ -16,7 +17,7 @@ trait ModelTree
         SupportTranslation::handleTranslatable as traitHandleTranslatable;
     }
 
-    public function initializeModelTree()
+    public function initializeModelTree(): void
     {
         if (! empty($this->getFillable())) {
             $this->mergeFillable([
@@ -30,28 +31,36 @@ trait ModelTree
     /**
      * Boot the bootable traits on the model.
      */
-    public static function bootModelTree()
+    public static function bootModelTree(): void
     {
-        static::saving(function (Model $model) {
-            if (empty($model->{$model->determineParentColumnName()}) || $model->{$model->determineParentColumnName()} === -1) {
-                $model->{$model->determineParentColumnName()} = static::defaultParentKey();
+        static::saving(function (self $model) {
+            $parentColumn = $model->determineParentColumnName();
+            $parent = $model->{$parentColumn};
+            if ($parent === null || $parent === '' || $parent === -1 || $parent === '-1') {
+                $model->{$parentColumn} = static::defaultParentKey();
             }
-            if (empty($model->{$model->determineOrderColumnName()}) || $model->{$model->determineOrderColumnName()} === 0) {
+
+            $orderColumn = $model->determineOrderColumnName();
+            $order = $model->{$orderColumn};
+            if ($order === null || $order === '' || $order === 0 || $order === '0') {
                 $model->setHighestOrderNumber();
             }
         });
 
         // Delete children
-        static::deleting(function (Model $model) {
+        static::deleting(function (self $model) {
             static::buildSortQuery()
                 ->where($model->determineParentColumnName(), $model->getKey())
                 ->get()
-                ->each(function ($child) {
+                ->each(function (Model $child) {
                     $child->delete();
                 });
         });
     }
 
+    /**
+     * @return HasMany<static, $this>
+     */
     public function children(): HasMany
     {
         return $this->hasMany(static::class, $this->determineParentColumnName())->with('children')->orderBy($this->determineOrderColumnName());
@@ -69,20 +78,32 @@ trait ModelTree
 
     public function getHighestOrderNumber(): int
     {
-        return (int) $this->buildSortQuery()->where($this->determineParentColumnName(), $this->{$this->determineParentColumnName()})->max($this->determineOrderColumnName());
+        $max = $this->buildSortQuery()->where($this->determineParentColumnName(), $this->{$this->determineParentColumnName()})->max($this->determineOrderColumnName());
+
+        return is_numeric($max) ? (int) $max : 0;
     }
 
     public function getLowestOrderNumber(): int
     {
-        return (int) $this->buildSortQuery()->where($this->determineParentColumnName(), $this->{$this->determineParentColumnName()})->min($this->determineOrderColumnName());
+        $min = $this->buildSortQuery()->where($this->determineParentColumnName(), $this->{$this->determineParentColumnName()})->min($this->determineOrderColumnName());
+
+        return is_numeric($min) ? (int) $min : 0;
     }
 
-    public function scopeOrdered(Builder $query, string $direction = 'asc')
+    /**
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeOrdered(Builder $query, string $direction = 'asc'): Builder
     {
         return $query->orderBy($this->determineParentColumnName(), 'asc')->orderBy($this->determineOrderColumnName(), $direction);
     }
 
-    public function scopeIsRoot(Builder $query)
+    /**
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeIsRoot(Builder $query): Builder
     {
         return $query->where($this->determineParentColumnName(), static::defaultParentKey());
     }
@@ -102,7 +123,7 @@ trait ModelTree
         return Utils::titleColumnName();
     }
 
-    public static function defaultParentKey()
+    public static function defaultParentKey(): ?int
     {
         return Utils::defaultParentId();
     }
@@ -115,16 +136,17 @@ trait ModelTree
     /**
      * Format all nodes as tree.
      *
-     * @param  array|Collection|null  $nodes
+     * @param  array<int|string, mixed>|SupportCollection<int|string, mixed>|null  $nodes
+     * @return array<int, array<int|string, mixed>>
      */
-    public function toTree($nodes = null): array
+    public function toTree(array|SupportCollection|null $nodes = null): array
     {
         if ($nodes === null) {
             $nodes = static::allNodes();
         }
 
         return Utils::buildNestedArray(
-            nodes: $nodes,
+            nodes: collect($nodes),
             parentId: static::defaultParentKey(),
             primaryKeyName: $this->getKeyName(),
             parentKeyName: $this->determineParentColumnName()
@@ -133,12 +155,14 @@ trait ModelTree
 
     /**
      * Get tree nodes options.
+     *
+     * @return array<int, array<int|string, mixed>>
      */
     public static function treeNodes(): array
     {
         $result = [];
 
-        $model = app(static::class);
+        $model = static::query()->getModel();
 
         [$primaryKeyName, $titleKeyName, $parentKeyName, $childrenKeyName] = [
             $model->getKeyName(),
@@ -148,7 +172,7 @@ trait ModelTree
         ];
 
         $nodes = Utils::buildNestedArray(
-            nodes: static::allNodes(),
+            nodes: collect(static::allNodes()),
             parentId: static::defaultParentKey(),
             primaryKeyName: $primaryKeyName,
             parentKeyName: $parentKeyName,
@@ -156,7 +180,7 @@ trait ModelTree
         );
 
         foreach ($nodes as $node) {
-            static::buildTreeNodeItem($result, $node, $primaryKeyName, $titleKeyName, $childrenKeyName);
+            self::buildTreeNodeItem($result, $node, $primaryKeyName, $titleKeyName, $childrenKeyName);
         }
 
         return $result;
@@ -164,12 +188,14 @@ trait ModelTree
 
     /**
      * Get select array options.
+     *
+     * @return array<int|string, string>
      */
     public static function selectArray(?int $maxDepth = null): array
     {
         $result = [];
 
-        $model = app(static::class);
+        $model = static::query()->getModel();
 
         [$primaryKeyName, $titleKeyName, $parentKeyName, $childrenKeyName] = [
             $model->getKeyName(),
@@ -179,40 +205,51 @@ trait ModelTree
         ];
 
         $nodes = Utils::buildNestedArray(
-            nodes: static::allNodes(),
+            nodes: collect(static::allNodes()),
             parentId: static::defaultParentKey(),
             primaryKeyName: $primaryKeyName,
             parentKeyName: $parentKeyName,
             childrenKeyName: $childrenKeyName
         );
 
-        $result[static::defaultParentKey()] = __('filament-tree::filament-tree.root');
+        $rootLabel = __('filament-tree::filament-tree.root');
+        $result[static::defaultParentKey() ?? -1] = is_string($rootLabel) ? $rootLabel : 'Root';
 
         foreach ($nodes as $node) {
-            static::buildSelectArrayItem($result, $node, $primaryKeyName, $titleKeyName, $childrenKeyName, 1, $maxDepth);
+            self::buildSelectArrayItem($result, $node, $primaryKeyName, $titleKeyName, $childrenKeyName, 1, $maxDepth);
         }
 
         return $result;
     }
 
     /**
-     * @return static[]|Collection
+     * @return Collection<int, static>
      */
-    public static function allNodes()
+    public static function allNodes(): Collection
     {
         return static::buildSortQuery()->get();
     }
 
+    /**
+     * @return Builder<static>
+     */
     public static function buildSortQuery(): Builder
     {
         return static::query()->ordered();
     }
 
+    /**
+     * @param  array<int|string, mixed>  $final
+     */
     public static function handleTranslatable(array &$final): void
     {
         static::traitHandleTranslatable($final, static::class);
     }
 
+    /**
+     * @param  array<int|string, string>  $final
+     * @param  array<int|string, mixed>  $item
+     */
     private static function buildSelectArrayItem(array &$final, array $item, string $primaryKeyName, string $titleKeyName, string $childrenKeyName, int $depth, ?int $maxDepth = null): void
     {
         if (! isset($item[$primaryKeyName])) {
@@ -226,19 +263,28 @@ trait ModelTree
         static::handleTranslatable($item);
 
         $key = $item[$primaryKeyName];
-        $title = isset($item[$titleKeyName]) ? $item[$titleKeyName] : $item[$primaryKeyName];
-        if (! is_string($title)) {
-            $title = (string) $title;
+        if (! is_int($key) && ! is_string($key)) {
+            $key = is_scalar($key) ? (string) $key : '';
         }
+        $title = $item[$titleKeyName] ?? $item[$primaryKeyName];
+        $title = is_scalar($title) ? (string) $title : '';
         $final[$key] = Str::padLeft($title, (str($title)->length() + ($depth * 3)), '-');
 
-        if (count($item[$childrenKeyName])) {
-            foreach ($item[$childrenKeyName] as $child) {
-                static::buildSelectArrayItem($final, $child, $primaryKeyName, $titleKeyName, $childrenKeyName, $depth + 1, $maxDepth);
+        $children = $item[$childrenKeyName] ?? [];
+        if (is_array($children) && $children !== []) {
+            foreach ($children as $child) {
+                if (! is_array($child)) {
+                    continue;
+                }
+                self::buildSelectArrayItem($final, $child, $primaryKeyName, $titleKeyName, $childrenKeyName, $depth + 1, $maxDepth);
             }
         }
     }
 
+    /**
+     * @param  array<int, array<int|string, mixed>>  $final
+     * @param  array<int|string, mixed>  $item
+     */
     private static function buildTreeNodeItem(array &$final, array $item, string $primaryKeyName, string $titleKeyName, string $childrenKeyName): void
     {
         if (! isset($item[$primaryKeyName])) {
@@ -248,9 +294,13 @@ trait ModelTree
         $name = data_get($item, $titleKeyName);
         $children = [];
 
-        if (count($item[$childrenKeyName])) {
-            foreach ($item[$childrenKeyName] as $child) {
-                static::buildTreeNodeItem($children, $child, $primaryKeyName, $titleKeyName, $childrenKeyName);
+        $childItems = $item[$childrenKeyName] ?? [];
+        if (is_array($childItems) && $childItems !== []) {
+            foreach ($childItems as $child) {
+                if (! is_array($child)) {
+                    continue;
+                }
+                self::buildTreeNodeItem($children, $child, $primaryKeyName, $titleKeyName, $childrenKeyName);
             }
         }
         $final[] = [

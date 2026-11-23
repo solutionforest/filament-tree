@@ -3,6 +3,7 @@
 namespace SolutionForest\FilamentTree\Concern\Actions;
 
 use Filament\Actions\Action as BaseAction;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Js;
 use SolutionForest\FilamentTree\Actions\Action;
 use SolutionForest\FilamentTree\Concern\BelongsToTree;
@@ -23,7 +24,8 @@ trait TreeActionTrait
 
         $arguments = Js::from($this->getArguments());
 
-        if ($record = $this->getRecord()) {
+        $record = $this->getRecord();
+        if ($record instanceof Model) {
             $recordKey = $this->getLivewire()->getRecordKey($record);
 
             return "mountTreeAction('{$this->getName()}', '{$recordKey}', {$arguments})";

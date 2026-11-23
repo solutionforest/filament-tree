@@ -10,8 +10,15 @@ interface HasTree
 {
     public static function tree(Tree $tree): Tree;
 
+    /**
+     * @return class-string<Model>
+     */
     public function getModel(): string;
 
+    /**
+     * @param  array<int|string, mixed>|null  $list
+     * @return array{reload: bool}
+     */
     public function updateTree(?array $list = null): array;
 
     public function getTreeRecordTitle(?Model $record = null): string;

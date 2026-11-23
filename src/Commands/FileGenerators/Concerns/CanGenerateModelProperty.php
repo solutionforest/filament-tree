@@ -24,6 +24,9 @@ trait CanGenerateModelProperty
         return class_basename($this->getModelFqn());
     }
 
+    /**
+     * @return array<int, class-string>|array<class-string, string>
+     */
     public function getModelForImport(): array
     {
         return ($this->getModelBasename() === $this->getBasename()) ? [$this->getModelFqn() => 'TreeModel'] : [$this->getModelFqn()];

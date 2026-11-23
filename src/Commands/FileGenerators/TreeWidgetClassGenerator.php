@@ -48,6 +48,9 @@ class TreeWidgetClassGenerator extends ClassGenerator
         return class_basename($this->getFqn());
     }
 
+    /**
+     * @return class-string
+     */
     public function getExtends(): string
     {
         return Tree::class;

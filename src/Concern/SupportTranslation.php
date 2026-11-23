@@ -6,23 +6,26 @@ use Illuminate\Database\Eloquent\Model;
 
 trait SupportTranslation
 {
+    /**
+     * @param  array<int|string, mixed>  $final
+     * @param  class-string  $modelClass
+     */
     protected static function handleTranslatable(array &$final, string $modelClass): void
     {
         $model = app($modelClass);
         if (! $model instanceof Model) {
             return;
         }
-        foreach ($final as $key => $value) {
-            if (! (
-                method_exists($modelClass, 'isTranslatableAttribute') &&
-                method_exists($modelClass, 'setTranslations') &&
-                method_exists($modelClass, 'getTranslationWithFallback')
-            )) {
-                continue;
-            }
-            $model = app($modelClass);
+        if (! (
+            method_exists($model, 'isTranslatableAttribute') &&
+            method_exists($model, 'setTranslations') &&
+            method_exists($model, 'getTranslationWithFallback')
+        )) {
+            return;
+        }
 
-            if (! $model->isTranslatableAttribute($key)) {
+        foreach ($final as $key => $value) {
+            if (! is_string($key) || ! $model->isTranslatableAttribute($key)) {
                 continue;
             }
             if (is_array($value)) {
@@ -30,6 +33,5 @@ trait SupportTranslation
                 $final[$key] = $model->getTranslationWithFallback($key, app()->getLocale());
             }
         }
-
     }
 }

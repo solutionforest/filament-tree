@@ -7,10 +7,11 @@ use Filament\Forms\Components\Field;
 use Filament\Schemas\Components\Concerns\BelongsToModel;
 use Filament\Schemas\Components\Concerns\HasState;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use SolutionForest\FilamentTree\Concern\ModelTree;
+use RuntimeException;
 use Throwable;
 
 class Tree extends Field
@@ -20,7 +21,10 @@ class Tree extends Field
 
     protected string $view = 'filament-tree::forms.tree';
 
-    protected null|Closure|array $nodes = null;
+    /**
+     * @var array<int|string, mixed>|Closure|null
+     */
+    protected Closure|array|null $nodes = null;
 
     protected string|Closure|null $keyColumn = null;
 
@@ -28,6 +32,9 @@ class Tree extends Field
 
     protected string|Closure|null $childrenColumn = null;
 
+    /**
+     * @var Collection<string, Model>|null
+     */
     protected ?Collection $cachedExistingRecords = null;
 
     protected string|Closure|null $relationship = null;
@@ -40,7 +47,7 @@ class Tree extends Field
 
         $this->default([]);
 
-        $this->afterStateHydrated(function (Tree $component, $state) {
+        $this->afterStateHydrated(function (Tree $component, mixed $state): void {
             if (! is_array($state)) {
                 $state = [];
             }
@@ -49,20 +56,25 @@ class Tree extends Field
         });
     }
 
+    /**
+     * @return array<int|string, mixed>
+     */
     public function getNodes(): array
     {
         $result = $this->evaluate($this->nodes) ?? [];
 
-        if (is_array($result) && empty($result) && $this->hasRelationship()) {
+        if (is_array($result) && $result === [] && $this->hasRelationship()) {
             try {
-
                 $relationship = $this->getRelationship();
-                $relatedModel = $relationship->getRelated();
-
-                if (in_array(ModelTree::class, class_uses($relatedModel))) {
-                    $result = $relatedModel::treeNodes();
+                if ($relationship instanceof BelongsToMany) {
+                    $relatedModel = $relationship->getRelated();
+                    if (method_exists($relatedModel, 'treeNodes')) {
+                        $treeNodes = call_user_func([$relatedModel, 'treeNodes']);
+                        if (is_array($treeNodes) || $treeNodes instanceof Arrayable) {
+                            $result = $treeNodes;
+                        }
+                    }
                 }
-
             } catch (Throwable $th) {
                 //
             }
@@ -72,48 +84,84 @@ class Tree extends Field
             return $result->toArray();
         }
 
-        return $result;
+        return is_array($result) ? $result : [];
     }
 
     public function getKeyColumn(): ?string
     {
-        return $this->evaluate($this->keyColumn);
+        $column = $this->evaluate($this->keyColumn);
+
+        return is_string($column) ? $column : null;
     }
 
     public function getTitleColumn(): ?string
     {
-        return $this->evaluate($this->titleColumn);
+        $column = $this->evaluate($this->titleColumn);
+
+        return is_string($column) ? $column : null;
     }
 
     public function getChildrenColumn(): ?string
     {
-        return $this->evaluate($this->childrenColumn);
+        $column = $this->evaluate($this->childrenColumn);
+
+        return is_string($column) ? $column : null;
     }
 
     public function getNodeLabel(string $uuid): ?string
     {
-        return data_get($this->getChildSchema($uuid)->getRawState(), $this->getTitleColumn() ?? 'title');
+        $schema = $this->getChildSchema($uuid);
+        if ($schema === null) {
+            return null;
+        }
+
+        $label = data_get($schema->getRawState(), $this->getTitleColumn() ?? 'title');
+
+        if ($label === null) {
+            return null;
+        }
+
+        return is_scalar($label) ? (string) $label : null;
     }
 
+    /**
+     * @return array<string, array{id: string, label: mixed, children: array<string, mixed>}>
+     */
     public function getOptions(): array
     {
         return $this->getNodeOptions($this->getNodes());
     }
 
+    /**
+     * @return BelongsToMany<Model, Model>|null
+     */
     public function getRelationship(): ?BelongsToMany
     {
         if (! $this->hasRelationship()) {
             return null;
         }
 
-        return $this->getModelInstance()->{$this->getRelationshipName()}();
+        $model = $this->getModelInstance();
+        $name = $this->getRelationshipName();
+        if ($model === null || ! is_string($name) || $name === '') {
+            return null;
+        }
+
+        $relationship = $model->{$name}();
+
+        return $relationship instanceof BelongsToMany ? $relationship : null;
     }
 
     public function getRelationshipName(): ?string
     {
-        return $this->evaluate($this->relationship);
+        $name = $this->evaluate($this->relationship);
+
+        return is_string($name) ? $name : null;
     }
 
+    /**
+     * @return Collection<string, Model>
+     */
     public function getCachedExistingRecords(): Collection
     {
         if ($this->cachedExistingRecords) {
@@ -121,28 +169,43 @@ class Tree extends Field
         }
 
         $relationship = $this->getRelationship();
-        $relationshipQuery = $relationship->getQuery();
-
-        if ($relationship instanceof BelongsToMany) {
-            $relationshipQuery->select([
-                $relationship->getTable().'.*',
-                $relationshipQuery->getModel()->getTable().'.*',
-            ]);
+        if ($relationship === null) {
+            return $this->cachedExistingRecords = new Collection;
         }
 
+        $relationshipQuery = $relationship->getQuery();
+
+        $relationshipQuery->select([
+            $relationship->getTable().'.*',
+            $relationshipQuery->getModel()->getTable().'.*',
+        ]);
+
         if ($this->modifyRelationshipQueryUsing) {
-            $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
+            $modifiedQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
             ]) ?? $relationshipQuery;
+            $relationshipQuery = $modifiedQuery instanceof Builder ? $modifiedQuery : $relationshipQuery;
         }
 
         $relatedKeyName = $relationship->getRelated()->getKeyName();
 
-        return $this->cachedExistingRecords = $relationshipQuery->get()->mapWithKeys(
-            fn (Model $item): array => [strval($item[$relatedKeyName]) => $item],
+        $records = $relationshipQuery->get()->mapWithKeys(
+            function (Model $item) use ($relatedKeyName): array {
+                $key = $item->getAttribute($relatedKeyName);
+                if (! is_scalar($key)) {
+                    $key = $item->getKey();
+                }
+
+                return [is_scalar($key) ? (string) $key : '' => $item];
+            },
         );
+
+        return $this->cachedExistingRecords = new Collection($records->all());
     }
 
+    /**
+     * @param  Closure|array<int|string, mixed>|Arrayable<int|string, mixed>  $nodes
+     */
     public function nodes(Closure|array|Arrayable $nodes): static
     {
         if ($nodes instanceof Arrayable) {
@@ -182,30 +245,31 @@ class Tree extends Field
 
         $this->afterStateHydrated(null);
 
-        $this->loadStateFromRelationshipsUsing(static function (Tree $component, $state): void {
+        $this->loadStateFromRelationshipsUsing(static function (Tree $component, mixed $state): void {
             $component->clearCachedExistingRecords();
 
             $component->fillFromRelationship();
         });
 
-        $this->saveRelationshipsUsing(static function (Tree $component, Model $record, $state) {
+        $this->saveRelationshipsUsing(static function (Tree $component, Model $record, mixed $state): void {
             if (! is_array($state)) {
                 $state = [];
             }
 
             $relationship = $component->getRelationship();
+            if ($relationship === null) {
+                return;
+            }
 
             $existingRecords = $component->getCachedExistingRecords();
             $existingRecordKeys = $existingRecords->pluck($relationship->getRelated()->getKeyName())->toArray();
 
-            $recordsToDetach = collect($existingRecordKeys)->filter(fn ($keyToDetach) => ! in_array($keyToDetach, $state));
+            $recordsToDetach = collect($existingRecordKeys)->filter(fn (mixed $keyToDetach): bool => ! in_array($keyToDetach, $state));
 
-            $recordsToAttach = collect($state)->filter(fn ($keyToAttach) => ! in_array($keyToAttach, $existingRecordKeys));
+            $recordsToAttach = collect($state)->filter(fn (mixed $keyToAttach): bool => ! in_array($keyToAttach, $existingRecordKeys));
 
-            if ($relationship instanceof BelongsToMany) {
-                $relationship->detach($recordsToDetach);
-                $relationship->attach($recordsToAttach);
-            }
+            $relationship->detach($recordsToDetach);
+            $relationship->attach($recordsToAttach);
         });
 
         $this->dehydrated(false);
@@ -218,9 +282,17 @@ class Tree extends Field
         $this->cachedExistingRecords = null;
     }
 
+    /**
+     * @return class-string<Model>
+     */
     protected function getRelatedModel(): string
     {
-        return $this->getRelationship()->getModel()::class;
+        $relationship = $this->getRelationship();
+        if ($relationship === null) {
+            throw new RuntimeException('A relationship is required to determine the related model.');
+        }
+
+        return $relationship->getModel()::class;
     }
 
     public function hasRelationship(): bool
@@ -235,6 +307,10 @@ class Tree extends Field
         );
     }
 
+    /**
+     * @param  Collection<string, Model>  $records
+     * @return array<string, array<string, mixed>>
+     */
     protected function getStateFromRelatedRecords(Collection $records): array
     {
         if (! $records->count()) {
@@ -243,34 +319,64 @@ class Tree extends Field
 
         $livewire = $this->getLivewire();
         $activeLocale = method_exists($livewire, 'getActiveFormLocale') ? $livewire->getActiveFormLocale() : null;
+        $activeLocale = is_string($activeLocale) ? $activeLocale : null;
 
-        return $records
-            ->map(function (Model $record) use ($activeLocale): array {
-                $state = $record->attributesToArray();
+        $states = [];
+        foreach ($records as $key => $record) {
+            $state = $record->attributesToArray();
 
-                if ($activeLocale && method_exists($record, 'getTranslatableAttributes') && method_exists($record, 'getTranslation')) {
-                    foreach ($record->getTranslatableAttributes() as $attribute) {
+            if ($activeLocale && method_exists($record, 'getTranslatableAttributes') && method_exists($record, 'getTranslation')) {
+                $attributes = $record->getTranslatableAttributes();
+                if (is_iterable($attributes)) {
+                    foreach ($attributes as $attribute) {
+                        if (! is_string($attribute)) {
+                            continue;
+                        }
+
                         $state[$attribute] = $record->getTranslation($attribute, $activeLocale);
                     }
                 }
+            }
 
-                return $state;
-            })
-            ->toArray();
+            $states[(string) $key] = $state;
+        }
+
+        return $states;
     }
 
+    /**
+     * @param  array<int|string, mixed>  $options
+     * @return array<string, array{id: string, label: mixed, children: array<string, mixed>}>
+     */
     private function getNodeOptions(array $options): array
     {
         return collect($options)
-            ->keyBy(fn ($item) => strval(data_get($item, $this->getKeyColumn() ?? 'id')))
-            ->map(fn (array $item, $key) => [
-                'id' => $key,
-                'label' => data_get($item, $this->getTitleColumn() ?? 'title'),
-                'children' => $this->getNodeOptions(data_get($item, $this->getChildrenColumn() ?? 'children') ?? []),
-            ])
-            ->toArray();
+            ->mapWithKeys(function (mixed $item, mixed $key): array {
+                if (! is_array($item)) {
+                    return [];
+                }
+
+                $id = data_get($item, $this->getKeyColumn() ?? 'id');
+                if (is_int($id) || is_string($id) || is_float($id) || is_bool($id)) {
+                    $id = (string) $id;
+                } else {
+                    $id = (string) $key;
+                }
+                $children = data_get($item, $this->getChildrenColumn() ?? 'children') ?? [];
+
+                return [$id => [
+                    'id' => $id,
+                    'label' => data_get($item, $this->getTitleColumn() ?? 'title'),
+                    'children' => $this->getNodeOptions(is_array($children) ? $children : []),
+                ]];
+            })
+            ->all();
     }
 
+    /**
+     * @param  array<int|string, mixed>  $state
+     * @return array<int, mixed>
+     */
     private function getNodeState(array $state): array
     {
         $final = [];
@@ -286,13 +392,19 @@ class Tree extends Field
         return $final;
     }
 
+    /**
+     * @param  array<int|string, mixed>  $state
+     * @param  array<int|string, mixed>  $options
+     * @return array<string, mixed>
+     */
     private function formatNodeState(array $state, array $options): array
     {
         $final = [];
 
         foreach ($options as $value => $item) {
             if (in_array($value, $state)) {
-                $final[strval($value)] = $this->formatNodeState($state, data_get($item, 'children', []));
+                $children = is_array($item) ? (data_get($item, 'children', []) ?? []) : [];
+                $final[(string) $value] = $this->formatNodeState($state, is_array($children) ? $children : []);
             }
         }
 

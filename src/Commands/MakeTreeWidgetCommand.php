@@ -135,11 +135,11 @@ class MakeTreeWidgetCommand extends Command
 
             $this->createCustomWidget();
         } catch (FailureCommandOutput) {
-            return static::FAILURE;
+            return 1;
         } catch (\Throwable $e) {
             $this->components->error("Failed to create Filament tree widget [{$this->fqn}]: {$e->getMessage()}");
 
-            return static::FAILURE;
+            return 1;
         }
 
         $this->components->info("Filament tree widget [{$this->fqn}] created successfully.");
@@ -150,12 +150,15 @@ class MakeTreeWidgetCommand extends Command
             $this->components->info('Make sure to register the widget with [widgets()] or discover it with [discoverWidgets()] in the panel service provider.');
         }
 
-        return static::SUCCESS;
+        return 0;
     }
 
     protected function configureFqnEnd(): void
     {
-        $this->fqnEnd = (string) str($this->argument('name') ?? text(
+        $name = $this->argument('name');
+        $name = is_string($name) ? $name : null;
+
+        $this->fqnEnd = (string) str($name ?? text(
             label: 'What is the widget name?',
             placeholder: 'ProductCategory',
             required: true,
@@ -169,21 +172,30 @@ class MakeTreeWidgetCommand extends Command
 
     protected function configureModel(): void
     {
-        if ($this->option('model')) {
-            $this->modelFqnEnd = (string) str($this->option('model'))
+        $modelOption = $this->option('model');
+        if (is_string($modelOption) && $modelOption !== '') {
+            $this->modelFqnEnd = (string) str($modelOption)
                 ->trim('/')
                 ->trim('\\')
                 ->trim(' ')
                 ->studly()
                 ->replace('/', '\\');
 
-            $modelNamespace = $this->option('model-namespace') ?? 'App\\Models';
+            $modelNamespaceOption = $this->option('model-namespace');
+            $modelNamespace = is_string($modelNamespaceOption) && $modelNamespaceOption !== ''
+                ? $modelNamespaceOption
+                : 'App\\Models';
 
-            $this->modelFqn = "{$modelNamespace}\\{$this->modelFqnEnd}";
+            $modelFqn = $modelNamespace.'\\'.$this->modelFqnEnd;
+            if (is_a($modelFqn, Model::class, true)) {
+                $this->modelFqn = $modelFqn;
+            } else {
+                $this->modelFqn = $modelFqn; // @phpstan-ignore assign.propertyType (scaffolded FQN may not exist yet)
+            }
         } else {
             $modelFqns = discover_app_classes(parentClass: Model::class);
 
-            $this->modelFqn = suggest(
+            $suggestedModelFqn = suggest(
                 label: 'What is the model?',
                 options: function (string $search) use ($modelFqns): array {
                     $search = str($search)->trim()->replace(['\\', '/'], '');
@@ -201,6 +213,11 @@ class MakeTreeWidgetCommand extends Command
                 required: true,
             );
 
+            if (! is_a($suggestedModelFqn, Model::class, true)) {
+                throw new FailureCommandOutput;
+            }
+
+            $this->modelFqn = $suggestedModelFqn;
             $this->modelFqnEnd = class_basename($this->modelFqn);
         }
 
@@ -253,7 +270,7 @@ class MakeTreeWidgetCommand extends Command
 
         $this->resourceFqn = $this->askForResource(
             question: 'Which resource would you like to create this widget in?',
-            initialResource: $this->option('resource'),
+            initialResource: is_string($this->option('resource')) ? $this->option('resource') : null,
         );
 
         $pluralResourceBasenameBeforeResource = (string) str($this->resourceFqn)
@@ -269,7 +286,7 @@ class MakeTreeWidgetCommand extends Command
             $this->widgetsNamespace = (string) str($this->resourceFqn)
                 ->beforeLast('\\')
                 ->append('\\Widgets');
-            $this->widgetsDirectory = (string) str((new ReflectionClass($this->resourceFqn))->getFileName())
+            $this->widgetsDirectory = (string) str(($this->getResourceFileName()))
                 ->beforeLast(DIRECTORY_SEPARATOR)
                 ->append('/Widgets');
 
@@ -277,7 +294,7 @@ class MakeTreeWidgetCommand extends Command
         }
 
         $this->widgetsNamespace = "{$this->resourceFqn}\\Widgets";
-        $this->widgetsDirectory = (string) str((new ReflectionClass($this->resourceFqn))->getFileName())
+        $this->widgetsDirectory = (string) str(($this->getResourceFileName()))
             ->beforeLast('.')
             ->append('/Widgets');
     }
@@ -321,7 +338,7 @@ class MakeTreeWidgetCommand extends Command
             $namespaces,
         );
 
-        $this->widgetsNamespace = search(
+        $selectedNamespace = search(
             label: 'Which namespace would you like to create this widget in?',
             options: function (?string $search) use ($keyedNamespaces): array {
                 if (blank($search)) {
@@ -333,12 +350,17 @@ class MakeTreeWidgetCommand extends Command
                 return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
             },
         );
+        if (! is_string($selectedNamespace) || $selectedNamespace === '') {
+            throw new FailureCommandOutput;
+        }
+
+        $this->widgetsNamespace = $selectedNamespace;
         $this->widgetsDirectory = $directories[array_search($this->widgetsNamespace, $namespaces)];
     }
 
     protected function configureLocation(): void
     {
-        $this->fqn = $this->widgetsNamespace.'\\'.$this->fqnEnd;
+        $this->fqn = $this->widgetsNamespace.'\\'.$this->fqnEnd; // @phpstan-ignore assign.propertyType (generated class may not exist yet)
     }
 
     protected function createCustomWidget(): void
@@ -355,5 +377,20 @@ class MakeTreeWidgetCommand extends Command
             'fqn' => $this->fqn,
             'modelFqn' => $this->modelFqn,
         ]));
+    }
+
+    protected function getResourceFileName(): string
+    {
+        if ($this->resourceFqn === null) {
+            throw new FailureCommandOutput;
+        }
+
+        $filename = (new ReflectionClass($this->resourceFqn))->getFileName();
+
+        if ($filename === false) {
+            throw new FailureCommandOutput;
+        }
+
+        return $filename;
     }
 }
