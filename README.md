@@ -17,7 +17,7 @@ Filament Tree is a plugin for Filament Admin that creates hierarchical tree mana
 - Built-in create, edit, delete, and view actions
 - Toolbar actions for global operations
 
-**🚀 Demo:** [https://filament-cms-website-demo.solutionforest.net/admin](https://filament-cms-website-demo.solutionforest.net/admin)  
+**🚀 Demo:** [https://filament-cms-website-demo.solutionforest.net/tree](https://filament-cms-website-demo.solutionforest.net/tree)  
 **Credentials:** `demo@solutionforest.net` / `12345678` (Auto-reset every hour)
 
 ## Version Compatibility
