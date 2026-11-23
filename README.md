@@ -9,7 +9,7 @@ Filament Tree is a plugin for Filament Admin that creates a model management pag
 
 This plugin creates model management page with heritage tree structure view for Filament Admin. It could be used to create menu, etc.
 
-Demo site : https://filament-cms-website-demo.solutionforest.net/admin
+Demo site : https://filament-cms-website-demo.solutionforest.net/tree
 
 Demo username : demo@solutionforest.net
 
