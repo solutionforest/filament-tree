@@ -2,6 +2,22 @@
 
 All notable changes to `filament-tree` will be documented in this file.
 
+## 4.0.3 - 2026-12-14
+
+<!-- Release notes generated using configuration in .github/release.yml at 4.x -->
+### What's Changed
+
+#### Other Changes
+
+* Bump actions/checkout from 6 to 7 by @dependabot\[bot\] in https://github.com/solutionforest/filament-tree/pull/106
+* Add Bengali (bn) translation by @rabbybubun in https://github.com/solutionforest/filament-tree/pull/107
+
+### New Contributors
+
+* @rabbybubun made their first contribution in https://github.com/solutionforest/filament-tree/pull/107
+
+**Full Changelog**: https://github.com/solutionforest/filament-tree/compare/4.0.2...4.0.3
+
 ## 4.0.2 - 2026-04-20
 
 ### What's Changed in 4.0.2
@@ -119,7 +135,7 @@ For full details, see the [commit changes](https://github.com/solutionforest/fil
 #### Other Changes
 
 * Improve Advanced usage documentation by @inerba in https://github.com/solutionforest/filament-tree/pull/91
-* Bump stefanzweifel/git-auto-commit-action from 6 to 7 by @dependabot[bot] in https://github.com/solutionforest/filament-tree/pull/92
+* Bump stefanzweifel/git-auto-commit-action from 6 to 7 by @dependabot\[bot\] in https://github.com/solutionforest/filament-tree/pull/92
 
 #### 🐛 Bug fixes
 
@@ -157,7 +173,7 @@ For full details, see the [commit changes](https://github.com/solutionforest/fil
 
 #### Other Changes
 
-* Bump actions/checkout from 4 to 5 by @dependabot[bot] in https://github.com/solutionforest/filament-tree/pull/82
+* Bump actions/checkout from 4 to 5 by @dependabot\[bot\] in https://github.com/solutionforest/filament-tree/pull/82
 * Feature/add toolbar actions by @cklei-carly in https://github.com/solutionforest/filament-tree/pull/87
 
 ### New Contributors
@@ -188,12 +204,12 @@ For full details, see the [commit changes](https://github.com/solutionforest/fil
 
 #### Other Changes
 
-* Bump aglipanci/laravel-pint-action from 2.5 to 2.6 by @dependabot[bot] in https://github.com/solutionforest/filament-tree/pull/75
-* Bump actions/checkout from 4 to 5 by @dependabot[bot] in https://github.com/solutionforest/filament-tree/pull/76
+* Bump aglipanci/laravel-pint-action from 2.5 to 2.6 by @dependabot\[bot\] in https://github.com/solutionforest/filament-tree/pull/75
+* Bump actions/checkout from 4 to 5 by @dependabot\[bot\] in https://github.com/solutionforest/filament-tree/pull/76
 
 ### New Contributors
 
-* @dependabot[bot] made their first contribution in https://github.com/solutionforest/filament-tree/pull/75
+* @dependabot\[bot\] made their first contribution in https://github.com/solutionforest/filament-tree/pull/75
 * @codelikesuraj made their first contribution in https://github.com/solutionforest/filament-tree/pull/79
 
 **Full Changelog**: https://github.com/solutionforest/filament-tree/compare/3.0.0...3.0.1
