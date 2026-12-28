@@ -128,11 +128,7 @@ class Utils
         $childrenKeyName = $childrenKeyName ?: static::defaultChildrenKeyName();
 
         $nodeGroups = collect($nodes)->groupBy(function (mixed $node) use ($parentKeyName): int|string {
-            if (! is_array($node)) {
-                return '';
-            }
-
-            $groupKey = $node[$parentKeyName] ?? null;
+            $groupKey = data_get($node, $parentKeyName);
 
             if (is_int($groupKey) || is_string($groupKey)) {
                 return $groupKey;
@@ -151,7 +147,7 @@ class Utils
                 ($pk === $parentId)
                 // Allow parentId is nullable or negative number
                 // https://github.com/solutionforest/filament-tree/issues/28
-                || (($pk === '' || (is_numeric($pk) && $pk <= 0)) && is_numeric($parentId) && $parentId <= 0)
+                || (($pk === '' || (is_numeric($pk) && $pk <= 0)) && ($parentId === null || (is_numeric($parentId) && $parentId <= 0)))
             ) {
                 foreach ($nodeGroup as $node) {
                     if (! is_array($node)) {
@@ -170,7 +166,7 @@ class Utils
                     }
 
                     array_push($branch, array_merge($node, [
-                        $childrenKeyName => static::buildNestedArray(
+                        $childrenKeyName => $childParentId === null ? [] : static::buildNestedArray(
                             nodes: $nodes,
                             parentId: $childParentId,
                             primaryKeyName: $primaryKeyName,
