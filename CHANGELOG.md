@@ -2,6 +2,21 @@
 
 All notable changes to `filament-tree` will be documented in this file.
 
+## 4.0.4 - 2026-12-28
+
+<!-- Release notes generated using configuration in .github/release.yml at 4.x -->
+### What's Changed
+
+#### Other Changes
+
+* Fix empty and flat trees in Utils::buildNestedArray() by @AdzerKI in https://github.com/solutionforest/filament-tree/pull/108
+
+### New Contributors
+
+* @AdzerKI made their first contribution in https://github.com/solutionforest/filament-tree/pull/108
+
+**Full Changelog**: https://github.com/solutionforest/filament-tree/compare/4.0.3...4.0.4
+
 ## 4.0.3 - 2026-12-14
 
 <!-- Release notes generated using configuration in .github/release.yml at 4.x -->
